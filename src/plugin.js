@@ -10,6 +10,7 @@ import { codexModelsAction, codexStatusAction, contextAction, kimiStatusAction, 
 import { codexLaunchAction, kimiLaunchAction, launchAction } from "./actions/launch.js";
 import { overviewAction } from "./actions/overview.js";
 import { peakAction } from "./actions/peak.js";
+import { accountSessions } from "./account-sessions.js";
 import { detectClock } from "./clock.js";
 import { ConsoleService } from "./console.js";
 import { CODEX_LIMIT_ACTIONS, KIMI_LIMIT_ACTIONS, bothLimitsAction, creditAction, extraAction, fiveHourAction, weeklyAction } from "./actions/limits.js";
@@ -78,10 +79,10 @@ const keys = new Map();
  */
 const services = new Map();
 
-function createService(kind, provider, arg) {
+function createService(kind, provider, arg, account) {
 	if (kind === "usage") {
 		const format = PROVIDERS[provider].logs;
-		return new UsageIndex(() => format.roots(arg), { format });
+		return new UsageIndex(() => format.roots(arg), { format, sessionsOf: account ? accountSessions(account) : null });
 	}
 	if (kind === "limits") {
 		// Claude's "Auto" limits look for a login in every folder that has Claude Code logs.
@@ -92,11 +93,11 @@ function createService(kind, provider, arg) {
 	return new StatusService({ log, page: STATUS_PAGES[provider] });
 }
 
-function service({ kind, provider = "claude", arg = "" }) {
-	const id = `${kind}:${provider}:${arg}`;
+function service({ kind, provider = "claude", arg = "", account = "" }) {
+	const id = `${kind}:${provider}:${arg}${account ? `:${account}` : ""}`;
 	let svc = services.get(id);
 	if (!svc) {
-		const impl = createService(kind, provider, arg);
+		const impl = createService(kind, provider, arg, account);
 		// numbers from the cache that are fresh enough are not asked for again
 		svc = { id, kind, provider, arg, impl, lastRun: Number(impl.fetchedAt) || 0, error: null, loggedError: null, idleSince: 0 };
 		services.set(id, svc);
@@ -177,14 +178,15 @@ async function refresh(svc, force = false) {
 function draw(key) {
 	let image;
 	try {
-		image = key.action.render(contextOf(key));
+		image = key.dial ? key.action.dial.render({ ...contextOf(key), updating: key.updating }) : key.action.render(contextOf(key));
 	} catch (err) {
 		log.error(`render ${key.action.id}: ${err?.stack ?? err}`);
 		return;
 	}
 	if (image === key.svg) return;
 	key.svg = image;
-	sd.setImage(key.context, toDataUrl(image));
+	if (key.dial) sd.setFeedback(key.context, { canvas: toDataUrl(image) });
+	else sd.setImage(key.context, toDataUrl(image));
 }
 
 function sendStatus(key) {
@@ -196,7 +198,8 @@ function sendStatus(key) {
 		log.error(`info ${key.action.id}: ${err?.stack ?? err}`);
 	}
 	const previews = [];
-	for (const style of key.action.styles) {
+	// the display styles are for keys; a dial has views to turn through instead
+	for (const style of key.dial ? [] : key.action.styles) {
 		try {
 			previews.push({ id: style.id, label: style.label, image: toDataUrl(key.action.render(ctx, style.id)) });
 		} catch (err) {
@@ -247,7 +250,9 @@ function press(key) {
 sd.on("willAppear", ({ action, context, payload }) => {
 	const handler = ACTIONS.get(action);
 	if (!handler) return;
-	const key = { context, action: handler, settings: handler.normalize(payload?.settings), services: [], svg: "", timer: null, held: false, inspector: false };
+	const dial = payload?.controller === "Encoder";
+	if (dial && !handler.dial) return;
+	const key = { context, dial, updating: false, action: handler, settings: handler.normalize(payload?.settings), services: [], svg: "", timer: null, held: false, inspector: false };
 	keys.set(context, key);
 	attach(key);
 	draw(key);
@@ -278,6 +283,33 @@ sd.on("keyUp", ({ context }) => {
 	if (!key) return;
 	clearTimeout(key.timer);
 	if (!key.held) press(key);
+});
+
+sd.on("dialRotate", ({ context, payload }) => {
+	const key = keys.get(context);
+	if (!key?.dial || !payload?.ticks) return;
+	key.action.dial.turn(key.settings, Math.sign(payload.ticks));
+	sd.setSettings(key.context, key.settings);
+	draw(key);
+	if (key.inspector) sendStatus(key);
+});
+
+sd.on("dialDown", ({ context }) => {
+	const key = keys.get(context);
+	if (key?.dial) sd.openUrl(key.action.dial.url);
+});
+
+sd.on("touchTap", async ({ context }) => {
+	const key = keys.get(context);
+	if (!key?.dial || key.updating) return;
+	key.updating = true;
+	draw(key);
+	try {
+		await rescan(key);
+	} finally {
+		key.updating = false;
+		if (keys.get(context) === key) draw(key);
+	}
 });
 
 sd.on("didReceiveSettings", ({ context, payload }) => {

@@ -169,6 +169,7 @@ const FAMILY_NAMES = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "F
  * @property {boolean} [fast]
  * @property {{ input: number, output: number, cacheWrite: number, cacheRead: number, cacheWrite1h?: number, webSearches?: number }} tokens
  * @property {{ id: string, cwd: string } | null} [session]  the main-thread session it belongs to
+ * @property {string} [sessionId]  the session it was made in, also for sub-agents
  *
  * How a program writes its session logs, and what its models cost.
  * @typedef {object} LogFormat
@@ -217,6 +218,7 @@ export const CLAUDE_LOGS = {
 				cacheWrite1h: Math.min(cacheWrite, tokens(usage.cache_creation?.ephemeral_1h_input_tokens)),
 				webSearches: tokens(usage.server_tool_use?.web_search_requests),
 			},
+			sessionId: entry.sessionId,
 			session: entry.isSidechain ? null : { id: entry.sessionId || "unknown", cwd: typeof entry.cwd === "string" ? entry.cwd : "" },
 		};
 	},
@@ -234,10 +236,12 @@ const isJsonl = (name) => name.endsWith(".jsonl");
 export class UsageIndex {
 	/**
 	 * @param {() => string[]} getRoots folders to scan; called on every scan so new profiles are picked up
-	 * @param {{ windowDays?: number, now?: () => Date, format?: LogFormat, inflate?: ((data: Buffer) => Buffer) | null }} [options]
+	 * @param {{ windowDays?: number, now?: () => Date, format?: LogFormat, inflate?: ((data: Buffer) => Buffer) | null, sessionsOf?: (() => Set<string>) | null }} [options]
+	 *        sessionsOf: the ids of the only sessions to count (one account's); every session when left out
 	 *        inflate: opens a .zst log (Codex compresses the sessions it archives); null where Node.js cannot
 	 */
-	constructor(getRoots, { windowDays = 40, now = () => new Date(), format = CLAUDE_LOGS, inflate = zlib.zstdDecompressSync ?? null } = {}) {
+	constructor(getRoots, { windowDays = 40, now = () => new Date(), format = CLAUDE_LOGS, inflate = zlib.zstdDecompressSync ?? null, sessionsOf = null } = {}) {
+		this.sessionsOf = sessionsOf;
 		this.format = format;
 		this.marks = format.marks.map((mark) => Buffer.from(mark));
 		this.inflate = inflate;
@@ -256,6 +260,8 @@ export class UsageIndex {
 		this.seen = new Map(); // message id -> counters of that response, its day/hour/model and cost
 		this.days = new Map(); // "YYYY-MM-DD" -> Map(model -> totals)
 		this.hours = new Map(); // "YYYY-MM-DDTHH" -> totals of all models
+		this.wanted = null; // ids of the sessions to count, or null for all
+		this.skipped = new Set(); // ids of sessions that were left out
 		this.sessions = new Map(); // session id -> latest main-thread request { at, model, context, cwd }
 	}
 
@@ -272,14 +278,18 @@ export class UsageIndex {
 		// Start from scratch once a day so memory stays bounded to the window. The fresh totals are
 		// collected aside and swapped in when complete: until then the keys keep showing the old ones.
 		const windowStartMs = startOfDay(addDays(this.now(), 1 - this.windowDays)).getTime();
-		if (windowStartMs !== this.windowStartMs && this.lastScan) {
-			const fresh = new UsageIndex(this.getRoots, { windowDays: this.windowDays, now: this.now, format: this.format, inflate: this.inflate });
+		// A session may be logged before it is known to be the account's: its lines were passed over, so read again.
+		const wanted = this.sessionsOf?.() ?? null;
+		const missed = wanted !== null && [...this.skipped].some((id) => wanted.has(id));
+		if ((windowStartMs !== this.windowStartMs || missed) && this.lastScan) {
+			const fresh = new UsageIndex(this.getRoots, { windowDays: this.windowDays, now: this.now, format: this.format, inflate: this.inflate, sessionsOf: this.sessionsOf });
 			const scan = await fresh.scan();
-			for (const part of ["windowStartMs", "roots", "files", "seen", "days", "hours", "sessions"]) this[part] = fresh[part];
+			for (const part of ["windowStartMs", "roots", "files", "seen", "days", "hours", "sessions", "wanted", "skipped"]) this[part] = fresh[part];
 			this.lastScan = scan;
 			return scan;
 		}
 		if (windowStartMs !== this.windowStartMs) this.reset(windowStartMs);
+		this.wanted = wanted;
 
 		this.roots = this.getRoots();
 		const files = [];
@@ -419,6 +429,10 @@ export class UsageIndex {
 		if (!(ts >= this.windowStartMs)) return;
 		const t = { cacheWrite1h: 0, webSearches: 0, ...entry.tokens };
 		if (!(t.input || t.output || t.cacheWrite || t.cacheRead)) return;
+		if (this.wanted && !this.wanted.has(entry.sessionId)) {
+			if (entry.sessionId) this.skipped.add(entry.sessionId);
+			return;
+		}
 		const fast = entry.fast === true;
 
 		if (entry.session) this.noteSession(entry.session, ts, model, t);

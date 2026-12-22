@@ -132,6 +132,17 @@ Token keys for Kimi are not there yet: see [what's next](#whats-next).
 
 ![Tokens, costs, models and status](marketplace/gallery-5.png)
 
+### Dials
+
+On a Stream Deck +, four of the Claude actions also go on a dial and draw on the touch strip above it. Press the dial to open the usage page, tap the strip to refresh.
+
+| Action | Turn the dial for |
+| --- | --- |
+| **Extra Usage** | this month's spend, what is left, and a forecast: where the month ends at the average so far, and the day the limit would be reached |
+| **Both Limits** | the 5-hour limit or the weekly one, with the other below it |
+| **Token Usage** | today, week, month, and the month's models |
+| **API Cost** | today, week, month, and the month's models |
+
 ## Display styles and logos
 
 ![Plan limits in ten styles](marketplace/gallery-3.png)
@@ -216,6 +227,8 @@ Each Claude account needs its own Claude Code profile folder:
 3. In the key's settings, choose `~/.claude-work` under **Account**. Profiles show up by themselves, with the email signed in to each.
 
 Give each key its own account and a short **Tag** such as `W` to tell them apart. **Auto** always takes the freshest login, so it can't show two accounts side by side. A **Launch Claude Code** key set to the same account opens it in one press, which also keeps that account's login fresh.
+
+**Token Usage** and **API Cost** can count one account too, even when the profiles share one `projects` folder. The logs don't name the account, so the plugin goes by the session ids in each profile's `history.jsonl`. Sessions without typed prompts (the SDK, the desktop app, editor extensions) are in no history and only count under **All accounts**.
 
 The plugin has no "sign in with Claude" of its own: Anthropic offers no sign-in for third-party apps, and the long-lived token from `claude setup-token` can't read usage limits. So the plugin only ever reads the logins Claude Code already has.
 
@@ -324,11 +337,12 @@ The settings panel tests and the image scripts need [Playwright](https://playwri
 | `src/streamdeck.js` | the connection to Stream Deck through Elgato's SDK (`@elgato/streamdeck`) |
 | `src/providers.js` | the three services: where each one's limits and logs come from |
 | `src/actions/` | the keys: defaults, drawing, what a press does, data for the settings panel |
-| `src/render/` | key images as SVG (SVG Tiny only: Stream Deck draws keys with Qt); `logos.js` has the service marks |
+| `src/render/` | key images as SVG (SVG Tiny only: Stream Deck draws keys with Qt); `logos.js` has the service marks, `dial.js` the touch strip of a Stream Deck + |
 | `src/limits.js` | plan limits: requests, retries, cache and history; Claude's limits and cloud credit |
 | `src/codex.js`, `src/kimi.js` | where Codex and Kimi Code keep their logins, and their usage answers (read only) |
 | `src/login.js` | where Claude Code keeps its logins and which to use (read only) |
 | `src/usage-index.js` | incremental reading of session logs (tokens, cost, models, hours, sessions), and Claude Code's log format |
+| `src/account-sessions.js` | which sessions belong to one Claude account, from its prompt history (only session ids are kept) |
 | `src/codex-logs.js` | Codex's log format |
 | `src/pricing.js` | Claude and OpenAI model prices |
 | `src/console.js` | API spend from the Usage and Cost Admin API, for API Credit |

@@ -119,6 +119,9 @@ export function detectProfiles(home = os.homedir()) {
 	return [{ value: "", label: "Auto (freshest login)" }, profileOption("~/.claude", "~/.claude", home), ...profileFolders(home).map((f) => profileOption(f, f, home))];
 }
 
+/** The same for a key that counts the logs of Claude Code, which can also take all accounts together. */
+export const logProfiles = (home = os.homedir()) => [{ value: "", label: "All accounts" }, ...detectProfiles(home).slice(1)];
+
 /** The same for a Launch key, where the default is Claude Code as Terminal starts it, without CLAUDE_CONFIG_DIR. */
 export function launchProfiles(home = os.homedir()) {
 	return [profileOption("", "Default (~/.claude)", home), ...profileFolders(home).map((f) => profileOption(f, f, home))];

@@ -23,6 +23,9 @@ export function connectStreamDeck(log) {
 	streamDeck.actions.onWillDisappear((ev) => emit("willDisappear", message(ev)));
 	streamDeck.actions.onKeyDown((ev) => emit("keyDown", message(ev)));
 	streamDeck.actions.onKeyUp((ev) => emit("keyUp", message(ev)));
+	streamDeck.actions.onDialRotate((ev) => emit("dialRotate", message(ev)));
+	streamDeck.actions.onDialDown((ev) => emit("dialDown", message(ev)));
+	streamDeck.actions.onTouchTap((ev) => emit("touchTap", message(ev)));
 	streamDeck.settings.onDidReceiveSettings((ev) => emit("didReceiveSettings", message(ev)));
 	streamDeck.ui.onDidAppear((ev) => emit("propertyInspectorDidAppear", message(ev)));
 	streamDeck.ui.onDidDisappear((ev) => emit("propertyInspectorDidDisappear", message(ev)));
@@ -38,15 +41,21 @@ export function connectStreamDeck(log) {
 		const action = streamDeck.actions.getActionById(context);
 		return action?.isKey() ? action : undefined;
 	};
+	const dialOf = (context) => {
+		const action = streamDeck.actions.getActionById(context);
+		return action?.isDial() ? action : undefined;
+	};
+	const anyOf = (context) => streamDeck.actions.getActionById(context);
 	// commands to a key that has just gone away fail; that is not worth more than a log line
 	const quietly = (what, promise) => promise?.catch((err) => log.warn(`${what}: ${err?.message ?? err}`));
 
 	return {
 		on: (name, handler) => events.on(name, handler),
 		setImage: (context, image) => quietly("setImage", keyOf(context)?.setImage(image)),
-		setSettings: (context, settings) => quietly("setSettings", keyOf(context)?.setSettings(settings)),
+		setFeedback: (context, feedback) => quietly("setFeedback", dialOf(context)?.setFeedback(feedback)),
+		setSettings: (context, settings) => quietly("setSettings", anyOf(context)?.setSettings(settings)),
 		showOk: (context) => quietly("showOk", keyOf(context)?.showOk()),
-		showAlert: (context) => quietly("showAlert", keyOf(context)?.showAlert()),
+		showAlert: (context) => quietly("showAlert", anyOf(context)?.showAlert()),
 		openUrl: (url) => quietly("openUrl", streamDeck.system.openUrl(url)),
 		// the SDK talks to the settings panel that is open, so only send when it is this key's
 		sendToPropertyInspector: (context, _action, payload) => {
