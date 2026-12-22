@@ -106,15 +106,29 @@ const MODEL_FIELDS = (groups, folders) => [
 	F.logo,
 ];
 
+// Claude Code logs of one account, for keys and dials that count them.
+const LOG_ACCOUNT = [
+	{ ...F.account, hint: "Whose sessions to count, by each account's prompt history. Sessions without typed prompts (SDK, desktop app, editors) only count under All accounts." },
+	{ ...F.tag, hint: "Short marker on a dial's strip, handy with two accounts." },
+];
+
 const SCHEMAS = {
 	usage: {
-		fields: [F.periods, F.week, F.month, COUNT, F.refresh, F.folders, F.logo],
-		hint: "Press the key to switch period, hold it to rescan.",
+		fields: [F.periods, F.week, F.month, COUNT, ...LOG_ACCOUNT, F.refresh, F.folders, F.logo],
+		hint: "Press the key to switch period, hold it to rescan. On a dial, turn for the next period or the model mix.",
 		links: [HELP.code],
 	},
 	cost: {
-		fields: [F.periods, F.week, F.month, F.refresh, F.folders, F.logo],
-		hint: "What your Claude Code usage would cost at Anthropic API list prices. Press: next period. Hold: rescan.",
+		fields: [
+			F.periods,
+			F.week,
+			F.month,
+			...LOG_ACCOUNT,
+			F.refresh,
+			F.folders,
+			F.logo,
+		],
+		hint: "What your Claude Code usage would cost at Anthropic API list prices. Press: next period. Hold: rescan. On a dial, turn for the next period or the model mix.",
 		links: [HELP.code],
 	},
 	limit5h: { fields: LIMIT_FIELDS, hint: "Hold the key to refresh now.", links: LIMIT_LINKS },

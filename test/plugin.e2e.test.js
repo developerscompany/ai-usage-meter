@@ -908,6 +908,31 @@ test("launch keys of Codex and Kimi Code: the app on a Mac, or a command in a te
 	assert.deepEqual(fs.readFileSync(launched, "utf8").trim().split("\n"), ["app", "com.kimi.code.desktop"]);
 });
 
+test("a dial: draws on the touch strip, turns, opens the usage page and refreshes", async () => {
+	const action = `${PREFIX}.extra`;
+	const dial = (event, payload = {}) => {
+		const from = sd.mark();
+		sd.send({ action, event, context: "dial", device: "dev-1", payload: { controller: "Encoder", coordinates: { column: 0, row: 0 }, settings: {}, ...payload } });
+		return from;
+	};
+	const strip = async (from, wanted) => {
+		const m = await sd.waitFor((m) => m.event === "setFeedback" && m.context === "dial" && visible(Buffer.from(m.payload.canvas.split(",")[1], "base64").toString("utf8")).includes(wanted), from);
+		return visible(Buffer.from(m.payload.canvas.split(",")[1], "base64").toString("utf8"));
+	};
+	assert.deepEqual((await strip(dial("willAppear"), "SPEND")).slice(0, 3), ["SPEND", "24%", "$12.30 / $50"]);
+	let from = dial("dialRotate", { ticks: 3, pressed: false });
+	assert.equal((await strip(from, "LEFT"))[2], "$37.70 of $50");
+	const saved = await sd.waitFor((m) => m.event === "setSettings" && m.context === "dial", from);
+	assert.equal(saved.payload.view, "left", "a fast turn is one step, and it is remembered");
+	const open = await sd.waitFor((m) => m.event === "openUrl", dial("dialDown"));
+	assert.equal(open.payload.url, "https://claude.ai/settings/usage");
+	from = dial("touchTap", { hold: false, tapPos: [10, 10] });
+	await strip(from, "updating…");
+	await strip(from, "Resets " + monthDay(new Date(now.getFullYear(), now.getMonth() + 1, 1)));
+	assert.ok(!sd.messages.some((m) => m.context === "dial" && (m.event === "setImage" || m.event === "showAlert")));
+	dial("willDisappear");
+});
+
 test("writes a log file inside the plugin folder", () => {
 	const log = fs.readFileSync(path.join(pluginDir, "logs", "plugin.log"), "utf8");
 	assert.match(log, /connected to Stream Deck/);

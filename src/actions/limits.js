@@ -7,10 +7,11 @@ import { KIMI_KEY_FILE, KIMI_KEY_SERVICE } from "../kimi.js";
 import { WINDOW_MS, dataDir } from "../limits.js";
 import { accountEmail } from "../login.js";
 import { PROVIDERS } from "../providers.js";
+import { DIAL_VIEWS, LIMIT_VIEWS, dialMessage, renderLimitDial, renderSpendDial, turnThrough } from "../render/dial.js";
 import { DUAL_STYLES, renderDual } from "../render/dual.js";
 import { PERCENT_STYLES, renderPercent } from "../render/percent.js";
 import { COLORS, messageKey } from "../render/svg.js";
-import { PREFIX, clock, detectProfiles, limitError, limitPress, logoOf, monthDay, normalizeLimitSettings, pick, when } from "./common.js";
+import { PREFIX, USAGE_PAGE, clock, detectProfiles, limitError, limitPress, logoOf, monthDay, normalizeLimitSettings, pick, when } from "./common.js";
 
 const WINDOW_TITLES = [
 	["fiveHour", "5-hour"],
@@ -269,13 +270,18 @@ function limitAction({ id, provider = "claude", defaults = LIMIT_DEFAULTS, windo
 	};
 }
 
-function bothAction({ id, provider }) {
+function bothAction({ id, provider, dial }) {
 	return {
+		...(dial ? { dial } : {}),
 		id,
 		uuid: `${PREFIX}.${id}`,
 		provider,
 		styles: DUAL_STYLES,
-		normalize: (raw) => limitSettings(raw, DUAL_STYLES, provider, { ...LIMIT_DEFAULTS, style: "bars" }),
+		normalize(raw) {
+			const s = limitSettings(raw, DUAL_STYLES, provider, { ...LIMIT_DEFAULTS, style: "bars" });
+			if (dial) s.view = pick(s.view, LIMIT_VIEWS, LIMIT_VIEWS[0]);
+			return s;
+		},
 		needs: needsLimits(provider),
 		refreshSeconds: (s) => s.refresh,
 
@@ -313,7 +319,38 @@ export const weeklyAction = limitAction({
 	},
 });
 
-export const bothLimitsAction = bothAction({ id: "limits", provider: "claude" });
+/** Both limits on a Stream Deck + dial: one large and the other below it, turn to swap them. */
+const limitsDial = {
+	url: USAGE_PAGE,
+	turn: turnThrough(LIMIT_VIEWS),
+	render(ctx) {
+		const s = ctx.settings;
+		const svc = ctx.limits;
+		const look = { tag: s.tag, logo: logoOf(s, "claude") };
+		if (!svc.data) {
+			if (!svc.error || ctx.updating) return dialMessage("LIMITS", "loading…", { ...look, color: COLORS.gray });
+			const [message, detail] = limitError("claude", svc.error.code);
+			return dialMessage("LIMITS", message, { ...look, detail });
+		}
+		const now = ctx.now.getTime();
+		const [w, other] = s.view === "sevenDay" ? ["sevenDay", "fiveHour"] : ["fiveHour", "sevenDay"];
+		const old = oldNote(svc, s, now, "claude");
+		const main = svc.window(w, now);
+		return renderLimitDial(w, {
+			...look,
+			main,
+			other: svc.window(other, now),
+			resets: main?.resetsAt ? `Resets ${when(main.resetsAt, now)}` : main?.reset ? "Just reset" : "Not started",
+			show: s.show,
+			warn: s.warn,
+			danger: s.danger,
+			stale: !!old && !ctx.updating,
+			note: ctx.updating ? "updating…" : old,
+		});
+	},
+};
+
+export const bothLimitsAction = bothAction({ id: "limits", provider: "claude", dial: limitsDial });
 
 const EXTRA_STYLES = PERCENT_STYLES.filter((st) => st.id !== "history");
 
@@ -322,7 +359,11 @@ export const extraAction = {
 	uuid: `${PREFIX}.extra`,
 	provider: "claude",
 	styles: EXTRA_STYLES,
-	normalize: (raw) => normalizeLimitSettings({ ...LIMIT_DEFAULTS, show: "used", press: "open", ...(raw ?? {}) }, EXTRA_STYLES),
+	normalize: (raw) => {
+		const s = normalizeLimitSettings({ ...LIMIT_DEFAULTS, show: "used", press: "open", ...(raw ?? {}) }, EXTRA_STYLES);
+		s.view = pick(s.view, DIAL_VIEWS, DIAL_VIEWS[0]); // what a dial shows; keys go by `show` and `style`
+		return s;
+	},
 	needs: needsLimits("claude"),
 	refreshSeconds: (s) => s.refresh,
 
@@ -342,6 +383,42 @@ export const extraAction = {
 		}
 		const used = e.used ?? (e.limit > 0 ? (spent / e.limit) * 100 : 0);
 		return renderPercent(style, { ...common, used, show: s.show, footer: `${formatMoney(spent)} / ${formatMoney(e.limit)}` });
+	},
+
+	/** On a Stream Deck + dial: turn for used, left and forecast, press for the usage page, tap the strip to refresh. */
+	dial: {
+		url: USAGE_PAGE,
+		turn: turnThrough(DIAL_VIEWS),
+		render(ctx) {
+			const s = ctx.settings;
+			const svc = ctx.limits;
+			const look = { tag: s.tag, logo: logoOf(s, "claude") };
+			if (!svc.data) {
+				if (!svc.error || ctx.updating) return dialMessage("SPEND", "loading…", { ...look, color: COLORS.gray });
+				const [message, detail] = limitError("claude", svc.error.code);
+				return dialMessage("SPEND", message, { ...look, detail });
+			}
+			const e = svc.data.extra;
+			if (!e?.enabled) return dialMessage("SPEND", "not enabled", { ...look, color: COLORS.gray });
+			const d = ctx.now;
+			const now = d.getTime();
+			const spent = e.spent ?? 0;
+			const old = oldNote(svc, s, now, "claude");
+			return renderSpendDial(s.view, {
+				...look,
+				spent,
+				limit: e.limit,
+				used: e.used ?? (e.limit > 0 ? (spent / e.limit) * 100 : 0),
+				startsAt: new Date(d.getFullYear(), d.getMonth(), 1).getTime(),
+				resetsAt: new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(),
+				now,
+				warn: s.warn,
+				danger: s.danger,
+				stale: !!old && !ctx.updating,
+				note: ctx.updating ? "updating…" : old,
+				day: monthDay,
+			});
+		},
 	},
 
 	press: (ctx) => limitPress(ctx.settings, EXTRA_STYLES),

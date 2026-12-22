@@ -89,9 +89,11 @@
 			"Icon": "imgs/actions/limits/icon",
 			"Tooltip": "Claude 5-hour and weekly limits on one key. Hold to refresh.",
 			"PropertyInspectorPath": "ui/inspector.html",
-			"Controllers": [
-				"Keypad"
-			],
+			"Controllers": ["Keypad", "Encoder"],
+			"Encoder": {
+				"layout": "layouts/dial.json",
+				"TriggerDescription": { "Rotate": "5-hour / weekly", "Push": "Open the usage page", "Touch": "Refresh" }
+			},
 			"SupportedInMultiActions": false,
 			"UserTitleEnabled": false,
 			"States": [
@@ -161,9 +163,11 @@
 			"Icon": "imgs/actions/extra/icon",
 			"Tooltip": "Claude extra usage spent this month on top of your plan.",
 			"PropertyInspectorPath": "ui/inspector.html",
-			"Controllers": [
-				"Keypad"
-			],
+			"Controllers": ["Keypad", "Encoder"],
+			"Encoder": {
+				"layout": "layouts/dial.json",
+				"TriggerDescription": { "Rotate": "Used / left / forecast", "Push": "Open the usage page", "Touch": "Refresh" }
+			},
 			"SupportedInMultiActions": false,
 			"UserTitleEnabled": false,
 			"States": [
@@ -179,9 +183,11 @@
 			"Icon": "imgs/actions/usage/icon",
 			"Tooltip": "Claude Code tokens for today / 7 days / this month, in millions. Press to switch period, hold to rescan.",
 			"PropertyInspectorPath": "ui/inspector.html",
-			"Controllers": [
-				"Keypad"
-			],
+			"Controllers": ["Keypad", "Encoder"],
+			"Encoder": {
+				"layout": "layouts/dial.json",
+				"TriggerDescription": { "Rotate": "Today / week / month / models", "Push": "Open the usage page", "Touch": "Refresh" }
+			},
 			"SupportedInMultiActions": false,
 			"UserTitleEnabled": false,
 			"States": [
@@ -197,9 +203,11 @@
 			"Icon": "imgs/actions/cost/icon",
 			"Tooltip": "What your Claude Code usage would cost at API list prices. Press to switch period.",
 			"PropertyInspectorPath": "ui/inspector.html",
-			"Controllers": [
-				"Keypad"
-			],
+			"Controllers": ["Keypad", "Encoder"],
+			"Encoder": {
+				"layout": "layouts/dial.json",
+				"TriggerDescription": { "Rotate": "Today / week / month / models", "Push": "Open the usage page", "Touch": "Refresh" }
+			},
 			"SupportedInMultiActions": false,
 			"UserTitleEnabled": false,
 			"States": [

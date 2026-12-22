@@ -3,32 +3,13 @@ import path from "node:path";
 import { formatAge, formatCount, formatTokens, formatUsd, joined } from "../format.js";
 import { getPeriod } from "../periods.js";
 import { contextWindow, modelLabel } from "../pricing.js";
-import { CLAUDE_LOGS } from "../usage-index.js";
 import { MODEL_STYLES, renderModels } from "../render/models.js";
 import { PERCENT_STYLES, renderPercent } from "../render/percent.js";
 import { STATUS_STYLES, renderStatus } from "../render/status.js";
 import { COLORS, messageKey } from "../render/svg.js";
 import { STATUS_PAGES, progressOf, shortService, statusFor, troubleOf } from "../status.js";
 import { PREFIX, clampNumber, clock, currentPeriod, logoOf, nextPeriod, normalizeLogo, normalizePeriods, pick, styleIds } from "./common.js";
-import { TOKEN_COUNTS } from "./series.js";
-
-/** Usage per model family (or per model) over some days, largest first. */
-function modelItems(index, days, s) {
-	const format = index.format ?? CLAUDE_LOGS;
-	const groups = new Map();
-	for (const [model, t] of index.byModel(days)) {
-		const { id: family, name: familyName } = format.family(model);
-		const key = s.group === "model" ? model : family;
-		const name = s.group === "model" ? format.label(model) : familyName;
-		const item = groups.get(key) ?? { name, family, tokens: 0, cost: 0 };
-		item.tokens += TOKEN_COUNTS.all(t);
-		item.cost += t.cost;
-		groups.set(key, item);
-	}
-	const items = [...groups.values()].map((item) => ({ ...item, value: s.metric === "cost" ? item.cost : item.tokens }));
-	const total = items.reduce((sum, item) => sum + item.value, 0);
-	return { total, items: items.filter((item) => item.value > 0).map((item) => ({ ...item, share: item.value / total })).sort((a, b) => b.value - a.value) };
-}
+import { modelItems } from "./models.js";
 
 const modelsFor = (id, provider) => ({
 	id,
